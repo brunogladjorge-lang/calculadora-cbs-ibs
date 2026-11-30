@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora CBS e IBS</title>
+<style>
+  :root{--bg:#F2F4F7;--card:#fff;--ink:#111B2E;--muted:#5B6678;--line:#D9DEE7;--accent:#1B4DDB;--ok:#0E7C5A}
+  @media (prefers-color-scheme:dark){:root{--bg:#0E131C;--card:#151C28;--ink:#E7ECF4;--muted:#93A0B5;--line:#273146;--accent:#7BA0FF;--ok:#4CC9A0}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:860px;margin:0 auto;padding:28px 16px 60px}
+  h1{font:600 28px Georgia,serif;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 22px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  label{display:block;font-size:13px;color:var(--muted);font-weight:600;margin-bottom:3px}
+  input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;min-height:40px}
+  .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .item{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+  .item-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:600}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 16px;min-height:40px}
+  button.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.link{border:0;background:none;color:var(--muted);padding:0;min-height:0}
+  .totais{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px}
+  .totais div{background:var(--bg);border-radius:10px;padding:12px}
+  .totais small{color:var(--muted);display:block}
+  .totais b{font:600 22px Georgia,serif}
+  .total-geral b{color:var(--ok)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600}
+  .aviso{font-size:13px;color:var(--muted);margin-top:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Calculadora CBS e IBS</h1>
+  <p class="sub">Simule os tributos da Reforma Tributária do Consumo. Preencha os valores e clique em Calcular.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label for="regime">Regime da empresa</label>
+        <select id="regime">
+          <option value="regular">Regime Regular</option>
+          <option value="simples">Simples Nacional</option>
+        </select>
+      </div>
+    </div>
+    <div id="itens"></div>
+    <div class="row">
+      <button id="add">+ Adicionar item</button>
+      <button id="calc" class="main">Calcular</button>
+      <button id="exemplo">Carregar exemplo</button>
+    </div>
+  </div>
+
+  <div id="resultado"></div>
+
+  <p class="aviso">Esta é uma simulação simplificada: base de cálculo × alíquota × (1 − redução). Ela não consulta as tabelas oficiais (NCM, classificação tributária, Imposto Seletivo etc.). Para o cálculo oficial, use as APIs da Receita Federal. Não substitui a orientação do seu contador.</p>
+</main>
+
+<script>
+const REGULAR = [
+  ["Descrição", "desc", "text", ""],
+  ["Base de cálculo (R$)", "base", "number", "1000"],
+  ["Redução (%)", "red", "number", "0"],
+  ["CBS (%)", "cbs", "number", "8.8"],
+  ["IBS estadual (%)", "ibsUf", "number", "0.05"],
+  ["IBS municipal (%)", "ibsMun", "number", "0.05"],
+];
+const SIMPLES = [
+  ["Descrição", "desc", "text", ""],
+  ["Base de cálculo (R$)", "base", "number", "1000"],
+  ["Alíquota efetiva CBS (%)", "cbs", "number", "2.75"],
+  ["Alíquota efetiva IBS (%)", "ibs", "number", "1.25"],
+];
+
+const $ = id => document.getElementById(id);
+const brl = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const pct = v => v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) + "%";
+const arred = v => Math.round(v * 100 + 1e-9) / 100;        // arredonda para centavos
+const campos = () => $("regime").value === "regular" ? REGULAR : SIMPLES;
+
+function novoItem(valores = {}) {
+  const div = document.createElement("div");
+  div.className = "item";
+  div.innerHTML = `<div class="item-h"><span></span><button class="link" type="button">Remover</button></div><div class="grid"></div>`;
+  const grid = div.querySelector(".grid");
+  campos().forEach(([rotulo, nome, tipo, padrao]) => {
+    const wrap = document.createElement("div");
+    const lab = document.createElement("label"); lab.textContent = rotulo;
+    const inp = document.createElement("input");
+    inp.type = tipo; inp.dataset.nome = nome; inp.value = valores[nome] ?? padrao;
+    if (tipo === "number") { inp.step = "any"; inp.min = "0"; }
+    wrap.append(lab, inp); grid.append(wrap);
+  });
+  div.querySelector("button").onclick = () => { div.remove(); renumerar(); };
+  $("itens").append(div); renumerar();
+}
+function renumerar() {
+  [...$("itens").children].forEach((d, i) => d.querySelector(".item-h span").textContent = "Item " + (i + 1));
+}
+function lerItens() {
+  return [...$("itens").children].map(d => {
+    const o = {};
+    d.querySelectorAll("input").forEach(i => o[i.dataset.nome] = i.type === "number" ? (parseFloat(i.value) || 0) : i.value);
+    return o;
+  });
+}
+function reiniciar(itens) {
+  $("itens").innerHTML = ""; $("resultado").innerHTML = "";
+  (itens || [{}]).forEach(novoItem);
+}
+
+function calcular() {
+  const regular = $("regime").value === "regular";
+  let T = { base: 0, cbs: 0, ibs: 0 };
+  const linhas = lerItens().map((it, i) => {
+    let cbs, ibs, extra;
+    if (regular) {
+      const f = 1 - Math.min(Math.max(it.red, 0), 100) / 100;
+      const ibsUf = arred(it.base * it.ibsUf / 100 * f);
+      const ibsMun = arred(it.base * it.ibsMun / 100 * f);
+      cbs = arred(it.base * it.cbs / 100 * f);
+      ibs = arred(ibsUf + ibsMun);
+      extra = `CBS ${pct(it.cbs * f)} · IBS ${pct((it.ibsUf + it.ibsMun) * f)}`;
+    } else {
+      cbs = arred(it.base * it.cbs / 100);
+      ibs = arred(it.base * it.ibs / 100);
+      extra = `CBS ${pct(it.cbs)} · IBS ${pct(it.ibs)}`;
+    }
+    T.base += it.base; T.cbs += cbs; T.ibs += ibs;
+    return `<tr><td>${i + 1}. ${esc(it.desc) || "Item"}<br><small style="color:var(--muted)">alíquota efetiva: ${extra}</small></td>
+      <td>${brl(it.base)}</td><td>${brl(cbs)}</td><td>${brl(ibs)}</td><td>${brl(cbs + ibs)}</td></tr>`;
+  });
+  $("resultado").innerHTML = `
+    <div class="card">
+      <div class="totais">
+        <div><small>Base de cálculo</small><b>${brl(T.base)}</b></div>
+        <div><small>CBS</small><b>${brl(T.cbs)}</b></div>
+        <div><small>IBS</small><b>${brl(T.ibs)}</b></div>
+        <div class="total-geral"><small>Total de tributos</small><b>${brl(T.cbs + T.ibs)}</b></div>
+      </div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Item</th><th>Base</th><th>CBS</th><th>IBS</th><th>Total</th></tr></thead>
+        <tbody>${linhas.join("")}</tbody></table></div>
+    </div>`;
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+$("add").onclick = () => novoItem();
+$("calc").onclick = calcular;
+$("regime").onchange = () => reiniciar();
+$("exemplo").onclick = () => {
+  if ($("regime").value === "regular") reiniciar([
+    { desc: "Arroz (cesta básica)", base: 100, red: 100, cbs: 8.8, ibsUf: 0.05, ibsMun: 0.05 },
+    { desc: "Serviço de educação", base: 1200, red: 60, cbs: 8.8, ibsUf: 0.05, ibsMun: 0.05 }]);
+  else reiniciar([{ desc: "Revenda de mercadorias", base: 950, cbs: 2.75, ibs: 1.25 }]);
+  calcular();
+};
+reiniciar();
+</script>
+</body>
+</html>
